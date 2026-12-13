@@ -84,7 +84,7 @@ Además:
 
 - Grupo de consumidores `ms-crud` (configurable con `KAFKA_GROUP_ID`), offset inicial `earliest`
   (configurable con `KAFKA_AUTO_OFFSET_RESET`).
-- `GET /ventas?status=PROCESSED&limit=50` alimenta el panel; `status` puede ser `PENDING`, `PROCESSED` o
-  `REJECTED`, y el `limit` se acota a 200.
+- `GET /ventas?status=PROCESSED&limit=50` alimenta el panel, ordenado por `processed_at DESC`
+  (índice parcial `idx_sales_panel` definido en `V2__resultado_ventas.sql`).
 - Los eventos sin `correlationId` (por ejemplo, `JSON_INVALIDO`) quedan solo en `ventas-raw-dlq` y no
   tocan la base: no hay venta que actualizar.
