@@ -1,0 +1,110 @@
+version: "3.8"
+
+x-java-deploy: &java-deploy
+  update_config:
+    order: start-first          # levanta la nueva réplica antes de apagar la vieja
+    parallelism: 1
+  restart_policy:
+    condition: on-failure
+    delay: 5s
+  placement:
+    preferences:
+      - spread: node.id         # reparte las réplicas entre nodos
+
+services:
+  front:
+    image: ${REGISTRY:-dsy1107}/frontend:${TAG:-local}
+    environment:
+      TENANT_ID: ${TENANT_ID:-}
+      SPA_CLIENT_ID: ${SPA_CLIENT_ID:-}
+      API_CLIENT_ID: ${API_CLIENT_ID:-}
+      BFF_URL: ${BFF_URL:-}
+    ports:
+      - target: 8080
+        published: 80
+        protocol: tcp
+        mode: ingress
+    networks: [edge]
+    deploy:
+      <<: *java-deploy
+      replicas: 2
+      resources:
+        limits: { cpus: "0.25", memory: 64M }
+
+  bff:
+    image: ${REGISTRY:-dsy1107}/bff:${TAG:-local}
+    environment:
+      CRUD_URL: http://crud:8081
+      TENANT_ID: ${TENANT_ID:?define TENANT_ID}
+      API_CLIENT_ID: ${API_CLIENT_ID:?define API_CLIENT_ID}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    ports:
+      - target: 8080
+        published: 8080
+        protocol: tcp
+        mode: ingress           # el ALB interno llega a este puerto
+    networks: [backend]
+    deploy:
+      <<: *java-deploy
+      replicas: ${BFF_REPLICAS:-2}
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+        reservations: { memory: 256M }
+
+  crud:
+    image: ${REGISTRY:-dsy1107}/ms-crud:${TAG:-local}
+    environment:
+      DB_URL: jdbc:postgresql://${DB_HOST:?define DB_HOST}:5432/ventas
+      DB_USERNAME: ventas
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:?define KAFKA_BOOTSTRAP_SERVERS}
+      SPRING_CONFIG_IMPORT: "optional:configtree:/run/secrets/"
+    secrets:
+      - source: db_password
+        target: DB_PASSWORD
+    networks: [backend]         # sin puertos publicados: solo el BFF lo alcanza
+    deploy:
+      <<: *java-deploy
+      replicas: 2
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+        reservations: { memory: 256M }
+
+  ms-01-validacion:
+    image: ${REGISTRY:-dsy1107}/ms-validacion:${TAG:-local}
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:?define KAFKA_BOOTSTRAP_SERVERS}
+    networks: [backend]
+    deploy:
+      <<: *java-deploy
+      replicas: 2
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+        reservations: { memory: 256M }
+
+  ms-02-negocio:
+    image: ${REGISTRY:-dsy1107}/ms-negocio:${TAG:-local}
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:?define KAFKA_BOOTSTRAP_SERVERS}
+      STATE_DIR: /data/state
+    volumes:
+      - negocio-state:/data/state
+    networks: [backend]
+    deploy:
+      <<: *java-deploy
+      replicas: 1
+      resources:
+        limits: { cpus: "1.0", memory: 768M }
+        reservations: { memory: 384M }
+
+networks:
+  edge:
+    driver: overlay
+  backend:
+    driver: overlay
+
+volumes:
+  negocio-state:
+
+secrets:
+  db_password:
+    external: true
